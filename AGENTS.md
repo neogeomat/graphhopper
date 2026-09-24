@@ -47,9 +47,11 @@ mvn test -pl web -Dtest=RouteResourceTest -am   # single class, -am builds upstr
 mvn test -pl core -Dtest=GraphHopperTest#testMonacoDifferentAlgorithms   # single method
 mvn verify -pl reader-gtfs             # integration tests (failsafe, only reader-gtfs has *IT)
 mvn clean test verify                  # CONTRIBUTING.md PR requirement
-mvn checkstyle:check                   # lint; NOT bound to lifecycle, NOT in CI (line length 500)
-mvn forbiddenapis:check                # deprecated-API lint; NOT in CI
+mvn checkstyle:check                   # lint; NOT bound to lifecycle (line length 500)
+mvn forbiddenapis:check                # deprecated-API lint
 ```
+
+Run both lint goals **from the repo root** — configLocation is `${user.dir}/core/files/checkstyle.xml`, so from a module dir it resolves to a non-existent path and fails.
 
 CI (`.github/workflows/build.yml`) runs only `mvn -B clean test` on Java 26 + 27-ea (temurin). Java 25 compile target (`<release>25</release>`).
 
@@ -101,7 +103,7 @@ Engine release docs: see `docs/reproduction.md` (split-built bundle guide, point
 - **Java 25+** required (release 25 target; CI tests 26/27-ea). Maven multi-module; run per-module with `-pl ... -am` to avoid full builds.
 - **No package manager beyond Maven**; the `/maps/` web UI is a prebuilt npm artifact unzipped into `web-bundle/target/classes` by Maven (source not in repo) — it renders only instruction `text`/`street_name`, ignoring extra info like `landmark_name`.
 - **Gitignored**: `graph-cache/`, `/config.yml` (fork's config is on disk but uncommitted), `*.pbf`, `logs/`.
-- **Git status noise**: ~1324 files show "modified" in `git status`, but they are all file-mode-only changes (`100644 → 100755`, executable bit set globally on this filesystem) — no content changed. Find real edits with `git diff --numstat` (nonzero `+`/`-` rows) or `git diff --summary` (the `mode change` lines are the noise).
+- **Git status noise**: the whole tree shows "modified" in `git status` (~1300 files), but they are all file-mode-only changes (`100644 → 100755`, executable bit set globally on this filesystem) — no content changed. Find real edits with `git diff --numstat` (nonzero `+`/`-` rows) or `git diff --summary` (the `mode change` lines are the noise).
 - **Translations**: `core/src/main/resources/com/graphhopper/util/*.txt` generated from a Google Spreadsheet via `./core/files/update-translations.sh`; missing keys auto-fill from `en_US.txt` (`TranslationMap.postImportHook`), so adding a key only to `en_US.txt` suffices. Adding a new language requires touching both `TranslationMap.LOCALES` and the script's language list.
 - **Stale fat-jar gotcha**: `mvn -pl core` builds do NOT rebuild `web/target/graphhopper-web-*.jar` — a stale jar causes NPEs in `StringDetails` after source changes; run `mvn clean install -DskipTests` (full reactor) and restart.
 
