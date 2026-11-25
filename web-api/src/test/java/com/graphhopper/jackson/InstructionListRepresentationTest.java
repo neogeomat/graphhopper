@@ -68,6 +68,20 @@ public class InstructionListRepresentationTest {
         assertEquals(objectMapper.readTree(getClass().getClassLoader().getResourceAsStream("fixtures/roundabout2.json")).toString(), objectMapper.valueToTree(il).toString());
     }
 
+    // Fork: turn text carries distance, speed and time
+    @Test
+    public void testDistanceSpeedTime() {
+        Instruction i = new Instruction(Instruction.CONTINUE_ON_STREET, "x", new PointList());
+        i.setDistance(1200).setTime(180_000); // 1.2 km in 3 min => 24 km/h
+        assertEquals(" (1.2 km, 24 km/h, 3 min)", InstructionListSerializer.distanceSpeedTime(i));
+        i.setDistance(250).setTime(45_000); // 250 m in 45 s => 20 km/h
+        assertEquals(" (250 m, 20 km/h, 45 s)", InstructionListSerializer.distanceSpeedTime(i));
+        i.setDistance(54_000).setTime(4_500_000); // 54 km in 1 h 15 min => 43 km/h
+        assertEquals(" (54.0 km, 43 km/h, 1 h 15 min)", InstructionListSerializer.distanceSpeedTime(i));
+        i.setDistance(0).setTime(0); // virtual instructions (finish/via) get no suffix
+        assertEquals("", InstructionListSerializer.distanceSpeedTime(i));
+    }
+
     private static Translation usTR = new Translation() {
         @Override
         public String tr(String key, Object... params) {

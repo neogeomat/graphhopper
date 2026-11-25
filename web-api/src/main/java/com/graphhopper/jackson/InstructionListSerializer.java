@@ -38,7 +38,7 @@ public class InstructionListSerializer extends JsonSerializer<InstructionList> {
             Map<String, Object> instrJson = new HashMap<>();
             instrList.add(instrJson);
 
-            instrJson.put("text", Helper.firstBig(instruction.getTurnDescription(instructions.getTr())));
+            instrJson.put("text", Helper.firstBig(instruction.getTurnDescription(instructions.getTr())) + distanceSpeedTime(instruction));
 
             instrJson.put(STREET_NAME, instruction.getName());
             instrJson.put("time", instruction.getTime());
@@ -52,5 +52,26 @@ public class InstructionListSerializer extends JsonSerializer<InstructionList> {
 
         }
         jsonGenerator.writeObject(instrList);
+    }
+
+    // Fork: turn text carries distance, speed and time, e.g. "Turn left onto X (1.2 km, 25 km/h, 3 min)".
+    // ponytail: added in the serializer, not Instruction.getTurnDescription, so GPX and fixture-based
+    // assertions stay as they are. Move into Instruction if the navigate/GPX output ever needs it too.
+    static String distanceSpeedTime(Instruction instruction) {
+        double dist = instruction.getDistance();
+        long timeMs = instruction.getTime();
+        if (dist <= 0 || timeMs <= 0)
+            return "";
+        int seconds = (int) Math.max(1, Math.round(timeMs / 1000.0));
+        String distStr = dist < 1000 ? Math.round(dist) + " m" : String.format(Locale.US, "%.1f km", dist / 1000);
+        String speedStr = Math.round(dist * 3.6 / timeMs * 1000) + " km/h";
+        String timeStr;
+        if (seconds < 60)
+            timeStr = seconds + " s";
+        else if (seconds < 3600)
+            timeStr = (seconds / 60) + " min";
+        else
+            timeStr = (seconds / 3600) + " h " + (seconds % 3600 / 60) + " min";
+        return " (" + distStr + ", " + speedStr + ", " + timeStr + ")";
     }
 }
