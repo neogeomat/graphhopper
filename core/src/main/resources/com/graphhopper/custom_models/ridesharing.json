@@ -1,0 +1,19 @@
+{
+  "distance_influence": 0,
+  "priority": [
+    {
+      "if": "!car_access",
+      "multiply_by": "0"
+    }
+  ],
+  "speed": [
+    {
+      "if": "road_environment == FERRY",
+      "limit_to": "ferry_speed"
+    },
+    {
+      "else": "",
+      "limit_to": "ridesharing_average_speed"
+    }
+  ]
+}

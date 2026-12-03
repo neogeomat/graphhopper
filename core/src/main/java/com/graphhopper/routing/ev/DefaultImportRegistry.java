@@ -18,6 +18,8 @@
 
 package com.graphhopper.routing.ev;
 
+import com.graphhopper.reader.ReaderWay;
+
 import com.graphhopper.routing.util.*;
 import com.graphhopper.routing.util.parsers.*;
 import com.graphhopper.util.PMap;
@@ -293,6 +295,11 @@ public class DefaultImportRegistry implements ImportRegistry {
                             name, props.getInt("speed_bits", 7), props.getDouble("speed_factor", 2), true),
                     (lookup, props) -> new CarAverageSpeedParser(lookup)
             );
+        else if (VehicleSpeed.key("ridesharing").equals(name))
+            return ImportUnit.create(name, props -> new DecimalEncodedValueImpl(
+                            name, props.getInt("speed_bits", 7), props.getDouble("speed_factor", 2), true),
+                    (lookup, props) -> new RidesharingAverageSpeedParser(lookup)
+            );
         else if (VehicleSpeed.key("roads").equals(name))
             throw new IllegalArgumentException("roads_average_speed parser no longer necessary, see docs/migration/config-migration-08-09.md");
         else if (VehicleSpeed.key("bike").equals(name))
@@ -354,6 +361,13 @@ public class DefaultImportRegistry implements ImportRegistry {
             );
         else if (LandmarkName.KEY.equals(name))
             return ImportUnit.create(name, props -> LandmarkName.create(), null);
+        else if (SpeedSource.KEY.equals(name))
+            // no TagParser: RidesharingAverageSpeedParser writes it alongside the speed
+            return ImportUnit.create(name, props -> SpeedSource.create(), null);
+        else if (Width.KEY.equals(name))
+            return ImportUnit.create(name, props -> Width.create(),
+                    (lookup, props) -> new WidthParser(lookup.getDecimalEncodedValue(Width.KEY))
+            );
         return null;
     }
 }

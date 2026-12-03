@@ -23,6 +23,8 @@ import com.graphhopper.routing.ev.DecimalEncodedValue;
 import com.graphhopper.routing.ev.DefaultImportRegistry;
 import com.graphhopper.routing.ev.EdgeIntAccess;
 import com.graphhopper.routing.ev.EncodedValue;
+import com.graphhopper.routing.ev.IntEncodedValue;
+import com.graphhopper.routing.ev.SpeedSource;
 import com.graphhopper.routing.ev.VehicleSpeed;
 import com.graphhopper.routing.ev.Width;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,19 +36,34 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class RidesharingAverageSpeedParserTest {
 
     private DecimalEncodedValue speedEnc;
+    private IntEncodedValue speedSourceEnc;
     private RidesharingAverageSpeedParser parser;
 
     @BeforeEach
     void setup() {
         speedEnc = VehicleSpeed.create("ridesharing", 7, 2, true);
         speedEnc.init(new EncodedValue.InitializerConfig());
-        parser = new RidesharingAverageSpeedParser(speedEnc);
+        speedSourceEnc = SpeedSource.create();
+        speedSourceEnc.init(new EncodedValue.InitializerConfig());
+        parser = new RidesharingAverageSpeedParser(speedEnc, speedSourceEnc);
     }
 
     private double speedOf(ReaderWay way) {
         EdgeIntAccess access = new ArrayEdgeIntAccess(1);
         parser.handleWayTags(0, access, way, null);
         return speedEnc.getDecimal(false, 0, access);
+    }
+
+    @Test
+    void speedSourceNamesTheDecidingTag() {
+        assertEquals(SpeedSource.SPEED_TAG, RidesharingAverageSpeedParser.speedSource(way("residential", "speed:ridesharingbike", "35")));
+        assertEquals(SpeedSource.MAXSPEED, RidesharingAverageSpeedParser.speedSource(way("residential", "maxspeed", "20")));
+        assertEquals(SpeedSource.WIDTH, RidesharingAverageSpeedParser.speedSource(way("residential", "width", "7")));
+        // the tag outranks maxspeed and width
+        ReaderWay all = way("residential", "width", "7");
+        all.setTag("maxspeed", "20");
+        all.setTag("speed:ridesharingbike", "35");
+        assertEquals(SpeedSource.SPEED_TAG, RidesharingAverageSpeedParser.speedSource(all));
     }
 
     private static ReaderWay way(String highway, String key, String value) {
@@ -58,37 +75,52 @@ class RidesharingAverageSpeedParserTest {
     }
 
     @Test
+    void speedRidesharingbikeBeatsMaxspeedBeatsWidth() {
+        ReaderWay way = way("residential", "width", "2");// floors at 4 m -> 40 on the 3-6 m band
+        assertEquals(20.0, speedOf(way), 0.01);
+        way.setTag("maxspeed", "30");
+        assertEquals(28.0, speedOf(way), 0.01);// maxspeed (27 on the grid) outranks the width speed
+        way.setTag("speed:ridesharingbike", "16");
+        assertEquals(16.0, speedOf(way), 0.01);// the tag outranks maxspeed
+        way.setTag("speed:ridesharingbike", "35");
+        assertEquals(36.0, speedOf(way), 0.01);// the tag is not clamped by the width bands
+        way.setTag("speed:ridesharingbike", "30 mph");
+        assertEquals(48.0, speedOf(way), 0.01);
+    }
+
+    @Test
     void widthTimesTen() {
-        assertEquals(70.0, speedOf(way("primary", "width", "7")), 0.01);
-        // 3.5 m is floored to 4 m -> 40 km/h (was 36 before the floor rule)
-        assertEquals(40.0, speedOf(way("primary", "width", "3.5 m")), 0.01);
+        // raw speed is 70, but the width bands cap it: 3-6 m -> 20, 6-9 m -> 30, 9 m+ -> 40
+        assertEquals(30.0, speedOf(way("primary", "width", "7")), 0.01);
+        // 3.5 m is floored to 4 m and lands in the 3-6 m band -> 20 km/h
+        assertEquals(20.0, speedOf(way("primary", "width", "3.5 m")), 0.01);
     }
 
     @Test
     void laneWidthsAreSummedThenHalvedForTwoWay() {
         // 13 m of lanes, two-way -> 6.5 m -> 65, stored as 66
-        assertEquals(66.0, speedOf(way("secondary", "width:lanes", "3.25|3.25|3.25|3.25")), 0.01);
+        assertEquals(30.0, speedOf(way("secondary", "width:lanes", "3.25|3.25|3.25|3.25")), 0.01);
     }
 
     @Test
     void laneWidthsAreNotHalvedForOneWay() {
         ReaderWay way = way("secondary", "width:lanes", "3.25|3.25|3.25|3.25");
         way.setTag("oneway", "yes");
-        assertEquals(130.0, speedOf(way), 0.01);
+        assertEquals(40.0, speedOf(way), 0.01);// 13 m, band-capped at 40
         way.setTag("oneway", "-1");
-        assertEquals(130.0, speedOf(way), 0.01);
+        assertEquals(40.0, speedOf(way), 0.01);
     }
 
     @Test
     void widthIsDividedByLanesAboveFourMetres() {
         ReaderWay way = way("primary", "width", "12");
         way.setTag("lanes", "3");
-        // 12 / 3 = 4 m -> 40 km/h
-        assertEquals(40.0, speedOf(way), 0.01);
-        // 3 m is below the floor even with lanes -> 4 m -> 40 km/h
-        assertEquals(40.0, speedOf(way("primary", "width", "3")), 0.01);
-        // invalid lanes is treated as absent: 12 m -> 120 km/h
-        assertEquals(120.0, speedOf(way("primary", "width", "12")), 0.01);
+        // 12 / 3 = 4 m -> 3-6 m band -> 20 km/h
+        assertEquals(20.0, speedOf(way), 0.01);
+        // 3 m is below the floor even with lanes -> 4 m -> 20 km/h
+        assertEquals(20.0, speedOf(way("primary", "width", "3")), 0.01);
+        // invalid lanes is treated as absent: 12 m -> 120 km/h raw, band-capped at 40
+        assertEquals(40.0, speedOf(way("primary", "width", "12")), 0.01);
     }
 
     @Test
@@ -102,14 +134,26 @@ class RidesharingAverageSpeedParserTest {
     }
 
     @Test
-    void clampedAt130() {
-        assertEquals(130.0, speedOf(way("motorway", "width", "40")), 0.01);
+    void clampedAt90() {
+        // 40 m would be 400 raw; the 90 clamp applies before the bands, then the 9 m+ band caps it
+        // at 40. Any raw width above 9 m therefore never exceeds 40 either way.
+        assertEquals(40.0, speedOf(way("motorway", "width", "40")), 0.01);
+        assertEquals(40.0, speedOf(way("motorway", "width", "100")), 0.01);
     }
 
     @Test
-    void fallsBackToCarSpeedWithoutWidth() {
-        assertEquals(30.0, speedOf(way("residential", null, null)), 0.01);
-        assertEquals(50.0, speedOf(way("tertiary", "width", "wide")), 0.01);
+    void ridesharingbikeTagIsCappedAt50() {
+        ReaderWay way = way("residential", "width", "2");// width band alone would give 20
+        way.setTag("speed:ridesharingbike", "80");
+        // 80 is re-capped at 50; the speed EV has a factor-2 grid, so 50 stores exactly
+        assertEquals(50.0, speedOf(way), 0.01);
+    }
+
+    @Test
+    void defaultsTo2mWithoutWidth() {
+        // 2 m raw -> 20, band-capped to 10 by the <3 m band
+        assertEquals(10.0, speedOf(way("residential", null, null)), 0.01);
+        assertEquals(10.0, speedOf(way("tertiary", "width", "wide")), 0.01);
     }
 
     @Test
@@ -124,8 +168,8 @@ class RidesharingAverageSpeedParserTest {
     void widthBeatsBadSurface() {
         ReaderWay way = way("secondary", "width", "4.75");
         way.setTag("surface", "unpaved");
-        // 47.5 km/h, stored as 48; the 30 km/h bad-surface cap must not win
-        assertEquals(48.0, speedOf(way), 0.01);
+        // width band 3-6 m -> 20; the 30 km/h bad-surface cap must not win
+        assertEquals(20.0, speedOf(way), 0.01);
     }
 
     @Test
@@ -149,6 +193,6 @@ class RidesharingAverageSpeedParserTest {
     @Test
     void registeredInDefaultImportRegistry() {
         assertNotNull(new DefaultImportRegistry().createImportUnit(VehicleSpeed.key("ridesharing")));
-        assertEquals("ridesharing_average_speed", new RidesharingAverageSpeedParser(speedEnc).getName());
+        assertEquals("ridesharing_average_speed", new RidesharingAverageSpeedParser(speedEnc, speedSourceEnc).getName());
     }
 }
