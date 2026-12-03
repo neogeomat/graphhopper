@@ -46,3 +46,14 @@ package-lock.json
 .vscode/
 .claude/
 .hermes/
+graph-cache-ktm
+graph-cache-speedcheck
+# graphify: graph.json + report + labels + semantic cache are shared;
+# the AST parse cache, mtime manifest and host paths are not.
+graphify-out/.graphify_root
+graphify-out/.graphify_python
+graphify-out/cache/ast/
+graphify-out/cache/stat-index.json
+graphify-out/manifest.json
+graphify-out/graph.html
+graphify-out/.graphify_labels_draft.json
