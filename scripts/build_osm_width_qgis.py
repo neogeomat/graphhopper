@@ -1,0 +1,1 @@
+/home/ubuntu/ssd/baato/code_snippets/python scripts/build_osm_width_qgis.py
