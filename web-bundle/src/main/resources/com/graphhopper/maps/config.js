@@ -12,6 +12,7 @@ const config = {
     routingGraphLayerAllowed: true,
     request: {
         details: [
+            'width',
             'road_class',
             'road_environment',
             'max_speed',

@@ -36,6 +36,8 @@ public class MVTResource {
 
     private static final Logger logger = LoggerFactory.getLogger(MVTResource.class);
     private static final MediaType PBF = new MediaType("application", "x-protobuf");
+    private static final java.util.Set<String> HIDDEN_IN_POPUP = java.util.Set.of(
+            "foot_access", "foot_average_speed", "foot_priority", "foot_road_access", "foot_network", "foot_subnetwork");
     private final GraphHopper graphHopper;
     private final EncodingManager encodingManager;
 
@@ -127,7 +129,10 @@ public class MVTResource {
             map.put("base_node", edge.getBaseNode());
             map.put("adj_node", edge.getAdjNode());
             map.put("distance", edge.getDistance());
+            // ponytail: hover-popup fields only. Foot values are still imported (foot profile needs them) but hidden here.
             encodingManager.getEncodedValues().forEach(ev -> {
+                if (HIDDEN_IN_POPUP.contains(ev.getName()))
+                    return;
                 if (ev instanceof EnumEncodedValue)
                     map.put(ev.getName(), edge.get((EnumEncodedValue) ev).toString() + (ev.isStoreTwoDirections() ? " | " + edge.getReverse((EnumEncodedValue) ev).toString() : ""));
                 else if (ev instanceof DecimalEncodedValue)
@@ -136,8 +141,11 @@ public class MVTResource {
                     map.put(ev.getName(), edge.get((BooleanEncodedValue) ev) + (ev.isStoreTwoDirections() ? " | " + edge.getReverse((BooleanEncodedValue) ev) : ""));
                 else if (ev instanceof StringEncodedValue)
                     map.put(ev.getName(), edge.get((StringEncodedValue) ev) + (ev.isStoreTwoDirections() ? " | " + edge.getReverse((StringEncodedValue) ev) : ""));
-                else if (ev instanceof IntEncodedValue)
-                    map.put(ev.getName(), edge.get((IntEncodedValue) ev) + (ev.isStoreTwoDirections() ? " | " + edge.getReverse((IntEncodedValue) ev) : ""));
+                else if (ev instanceof IntEncodedValue) {
+                    int v = edge.get((IntEncodedValue) ev);
+                    map.put(ev.getName(), (ev.getName().equals(SpeedSource.KEY) ? speedSourceLabel(v) : v)
+                            + (ev.isStoreTwoDirections() ? " | " + edge.getReverse((IntEncodedValue) ev) : ""));
+                }
             });
             lineString.setUserData(map);
 
@@ -151,6 +159,15 @@ public class MVTResource {
         logger.debug("took: " + totalSW.getMillis() + "ms, edges:" + edgeCounter.get());
         return Response.ok(bytes, PBF).header("X-GH-Took", "" + totalSW.getSeconds() * 1000)
                 .build();
+    }
+
+    private static String speedSourceLabel(int v) {
+        return switch (v) {
+            case SpeedSource.SPEED_TAG -> "speed:ridesharingbike";
+            case SpeedSource.MAXSPEED -> "maxspeed";
+            case SpeedSource.WIDTH -> "width-derived";
+            default -> "none";
+        };
     }
 
     Coordinate num2deg(int xInfo, int yInfo, int zoom) {
